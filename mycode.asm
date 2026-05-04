@@ -1,10 +1,8 @@
 org 100h
-
 jmp start
 
-; -----------------------------
-; Data
-; -----------------------------
+; Data 
+
 titleStr        db '=== DONEN CARK OYUNU ===',0
 rule1Str        db 'Kural: Her tur cark hizini oyuncu belirler (1-4).',0
 rule2Str        db 'Kural: Carkta puan dilimleri + en az 1 IFLAS vardir.',0
@@ -20,138 +18,97 @@ msgWinStr       db 'Kazanilan puan: +',0
 msgEndStr       db 'Oyun bitti. Cikmak icin bir tusa bas.',0
 speedAskStr     db 'Hiz sec (1-4): ',0
 
-; 8 dilimlik cark (en az bir IFLAS var)
-; index: 0..7
-; 0->100, 1->200, 2->IFLAS, 3->300, 4->500, 5->150, 6->250, 7->400
-segType         db 0,0,1,0,0,0,0,0     ; 0=puan, 1=iflas
+segType         db 0,0,1,0,0,0,0,0
 segPoints       dw 100,200,0,300,500,150,250,400
 
-; Daire etrafindaki 8 nokta (row,col)
-; sira: N, NE, E, SE, S, SW, W, NW
-posRow          db  6,  8, 12, 16, 18, 16, 12,  8
-posCol          db 40, 52, 58, 52, 40, 28, 22, 28
-
-; carkin yuvarlak gorunmesi icin halka noktalar
-ringRow         db  5,  6,  7,  8, 10, 12, 14, 16, 17, 18, 19, 18, 17, 16, 14, 12, 10,  8,  7,  6
-ringCol         db 40, 46, 51, 55, 57, 59, 57, 55, 51, 46, 40, 34, 29, 25, 23, 21, 23, 25, 29, 34
-innerRow        db  7,  8, 10, 12, 14, 16, 17, 16, 14, 12, 10,  8
-innerCol        db 40, 47, 52, 54, 52, 47, 40, 33, 28, 26, 28, 33
+; Koordinatlar: satir (Y), sutun (X) ikilileri
+pos_pts         db 6,40, 8,52, 12,58, 16,52, 18,40, 16,28, 12,22, 8,28
+ring_pts        db 5,40, 6,46, 7,51, 8,55, 10,57, 12,59, 14,57, 16,55, 17,51, 18,46, 19,40, 18,34, 17,29, 16,25, 14,23, 12,21, 10,23, 8,25, 7,29, 6,34 ;yildizlarin konumu
+inner_pts       db 7,40, 8,47, 10,52, 12,54, 14,52, 16,47, 17,40, 16,33, 14,28, 12,26, 10,28, 8,33
+spoke_dat       db 10,40,'|', 11,40,'|', 13,40,'|', 14,40,'|';artilarin konumu
+                db 12,34,'-', 12,35,'-', 12,44,'-', 12,45,'-'
+                db 10,36,'\', 11,37,'\', 13,43,'\', 14,44,'\'
+                db 10,44,'/', 11,43,'/', 13,37,'/', 14,36,'/', 0
 
 bufNum          db '00000',0
-
 currentRound    db 0
 maxRounds       db 5
-scoreTotal      dw 0
-rotationOffset  db 0
+scoreTotal      dw 0 ;toplam skor
+rotationOffset  db 0 
 speedTicks      db 1
 spinStep        db 1
-speedScale      db 1
+speedScale      db 1 ;hiz ve donus adimlarini kontrol eden degiskenler
 
-; -----------------------------
-; Renkli Karakter Basma Motoru
-; AL = Karakter, BL = Renk Kodu
-; -----------------------------
 print_char_col:
     push ax
     push bx
     push cx
-    push dx
-
+    push dx ;registerlarin mevcut degerlerini yigina kaydeder ki fonksiyon bitince eski degerler bozulmasin
     mov ah, 03h
     mov bh, 0
-    int 10h         
-
-    mov ah, 09h
-    mov bh, 0
-    mov cx, 1       
+    int 10h ;BIOS kesmesi (int 10h)imlecin su anki konumunu okur ve DX registirina kaydeder
+    mov ah, 09h ;ile yesil icin 0Ah kirmizi icin 0Ch
+    mov cx, 1
     int 10h
-
     inc dl
-    mov ah, 02h
-    mov bh, 0
+    mov ah, 02h;imlec koordinatlari guncelleme
     int 10h
-
     pop dx
     pop cx
     pop bx
-    pop ax
+    pop ax;push ve pop kullanarak registerlari yigina atarak fonklarin birbirinin isleyisini bozmasi engellendi
     ret
 
-; -----------------------------
-; DS:SI konumunda sifirla sonlandirilmis dizeyi BL'de renkli olarak yazdirma
-; -----------------------------
 print_z:
     push ax
     push si
-print_z_next:
+pz_next:
     lodsb
-    cmp al,0
-    je print_z_done
+    cmp al, 0
+    je pz_done
     call print_char_col
-    jmp print_z_next
-print_z_done:
+    jmp pz_next
+pz_done:
     pop si
     pop ax
     ret
 
-; -----------------------------
-; imleci satir=DH sutun=DL olarak ayarlama
-; -----------------------------
-set_cursor:
+set_cursor:;imlec konumlandirma
     push ax
     push bx
-    mov ah,02h
-    mov bh,0
+    mov ah, 02h
+    mov bh, 0
     int 10h
     pop bx
     pop ax
-    ret
+    ret;satir sutun degerlerine gore BIOS kesmesi kullanarak o noktaya tasir
 
-; -----------------------------
-; Utility: clear text mode screen
-; -----------------------------
 cls:
-    push ax
-    push bx
-    push cx
-    push dx
-    mov ax,0600h
-    mov bh,07h
-    mov cx,0000h
-    mov dx,184Fh
+    mov ax, 0600h ;ekrani temizler
+    mov bh, 07h
+    xor cx, cx
+    mov dx, 184Fh
     int 10h
-    mov dh,0
-    mov dl,0
+    mov dx, 0;imleci basa konumlandirir ve doner
     call set_cursor
-    pop dx
-    pop cx
-    pop bx
-    pop ax
     ret
 
-; -----------------------------
-; AX isaretsiz sayiyi 5 basamakli olarak yazdir
-; bufNum adresindeki arabellekten çcikti al    
-; -----------------------------
 u16_to_5digits:
     push ax
     push bx
     push cx
     push dx
-    push di
-
-    lea di, bufNum
-    mov cx,5
-    mov bx,10
-    add di,4
-u16_to_5digits_conv:
-    xor dx,dx
+    push di;registerlari kaydeder
+    lea di, bufNum+4
+    mov cx, 5
+    mov bx, 10;donguyu 5 kez calisacak sekilde ayarlar
+u16_loop:
+    xor dx, dx
     div bx
-    add dl,'0'
-    mov [di],dl
+    add dl, '0'
+    mov [di], dl
     dec di
-    loop u16_to_5digits_conv
-
+    loop u16_loop
     pop di
     pop dx
     pop cx
@@ -159,607 +116,382 @@ u16_to_5digits_conv:
     pop ax
     ret
 
-; -----------------------------
-; BL'de renkli 5 karakterlik sayiyi arabellege yazdirma
-; -----------------------------
 print_num_buf:
     push ax
     push cx
-    push dx
     push si
     lea si, bufNum
-    mov cx,5
-print_num_buf_skip0:
-    mov al,[si]
-    cmp al,'0'
-    jne print_num_buf_print_rest
+    mov cx, 5
+pnb_skip:
+    mov al, [si]
+    cmp al, '0'
+    jne pnb_print; gereksiz 0 lari siler
     inc si
-    loop print_num_buf_skip0
-    mov al,'0'
+    loop pnb_skip
+    mov al, '0'
     call print_char_col
-    jmp print_num_buf_done
-print_num_buf_print_rest:
-print_num_buf_loop_print:
+    jmp pnb_done
+pnb_print:
     lodsb
     call print_char_col
-    loop print_num_buf_loop_print
-print_num_buf_done:
+    loop pnb_print;0 olmayan ilk rakami bulduktan sonra butun sayiyi yazdirir
+pnb_done:
     pop si
-    pop dx
     pop cx
     pop ax
     ret
 
-; -----------------------------
-; zamanlayicidan rastgele 0-255 arasi degerler
-; -----------------------------
 rand8:
     push dx
-    mov ah,00h
-    int 1Ah         
-    mov al,dl
-    xor al,dh
+    xor ah, ah
+    int 1Ah; sistem saatini okur ve dx e yazar
+    mov al, dl
+    xor al, dh
     pop dx
     ret
 
-; -----------------------------
-; Engellemeyen tus okuma
-; -----------------------------
-read_key_nonblock:
-    push dx
-    mov ah,06h
-    mov dl,0FFh
-    int 21h
-    pop dx
-    ret
-
-; -----------------------------
-; Gecikme: Donanimsal BIOS Zamanlayicisi
-; -----------------------------
 spin_delay:
     push ax
     push bx
-    push cx
     push dx
-    push di         
-
+    push di
     mov al, [speedTicks]
+    mov bx, 2
     cmp al, 1
-    je speed_1
+    jne sd_2
+    mov bx, 18
+    jmp sd_w ;oyuncunun sectigi hizi okur,varsayilan bekleme suresini 2 tick olarak aciklar
+sd_2:
     cmp al, 2
-    je speed_2
+    jne sd_3
+    mov bx, 12
+    jmp sd_w
+sd_3:
     cmp al, 3
-    je speed_3
-    
-    mov bx, 2       
-    jmp delay_start
-
-speed_1:
-    mov bx, 18       
-    jmp delay_start
-    
-speed_2:
-    mov bx, 12       
-    jmp delay_start
-    
-speed_3:
-    mov bx, 6       
-
-delay_start:
-    mov ah, 00h
-    int 1Ah         
-    mov di, dx      
-
-delay_wait:
-    mov ah, 00h
-    int 1Ah         
-    mov ax, dx      
-    sub ax, di      
-    cmp ax, bx      
-    jb delay_wait   
-
+    jne sd_w
+    mov bx, 6
+sd_w:
+    xor ah, ah
+    int 1Ah
+    mov di, dx
+sd_wait:
+    xor ah, ah
+    int 1Ah
+    sub dx, di
+    cmp dx, bx
+    jb sd_wait
     pop di
     pop dx
-    pop cx
     pop bx
     pop ax
     ret
 
-; -----------------------------
-;cark çcizimi
-; -----------------------------
 draw_ring:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-
-    mov cx,20
-    xor si,si
-draw_ring_loop:
-    mov dh,[ringRow+si]
-    mov dl,[ringCol+si]
-    call set_cursor
-    mov al,'*'
-    mov bl,0Eh      ; Altin Sarisi Yildizlar
-    call print_char_col
-    inc si
-    loop draw_ring_loop
-
-    mov cx,12
-    xor si,si
-draw_inner_ring_loop:
-    mov dh,[innerRow+si]
-    mov dl,[innerCol+si]
-    call set_cursor
-    mov al,'+'
-    mov bl,07h      ; Acik Gri Ic Halka
-    call print_char_col
-    inc si
-    loop draw_inner_ring_loop
-
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
+    lea si, ring_pts
+    mov cx, 20
+    mov bl, 0Eh
+    mov al, '*'
+    call draw_pts
+    lea si, inner_pts ;0Eh(sari) renk kullanarak  yildizlari cizer
+    mov cx, 12
+    mov bl, 07h
+    mov al, '+' ;07h(acik gri) renkte artilari cizer
+    call draw_pts
     ret
 
-; -----------------------------
-; caek cizimi devam
-; -----------------------------
+draw_pts:
+dp_loop:
+    push ax
+    lodsb
+    mov dh, al
+    lodsb
+    mov dl, al        ;Verilen listeden iki sayi okur ve DH, DL registerlarina atar
+    call set_cursor
+    pop ax
+    call print_char_col
+    loop dp_loop
+    ret                ;o konuma gidip belirtilen karakteri Ã§cizer
+
 draw_spokes:
-    push ax
-    push bx
-    push dx
-
-    mov bl,08h      ; Koyu Gri Demirler
-
-    mov dh,10
-    mov dl,40
+    lea si, spoke_dat
+    mov bl, 08h
+dsp_loop:
+    lodsb
+    or al, al
+    jz dsp_done
+    mov dh, al
+    lodsb
+    mov dl, al
     call set_cursor
-    mov al,'|'
+    lodsb
     call print_char_col
-    mov dh,11
-    mov dl,40
-    call set_cursor
-    call print_char_col
-    mov dh,13
-    mov dl,40
-    call set_cursor
-    call print_char_col
-    mov dh,14
-    mov dl,40
-    call set_cursor
-    call print_char_col
-
-    mov dh,12
-    mov dl,34
-    call set_cursor
-    mov al,'-'
-    call print_char_col
-    mov dh,12
-    mov dl,35
-    call set_cursor
-    call print_char_col
-    mov dh,12
-    mov dl,44
-    call set_cursor
-    call print_char_col
-    mov dh,12
-    mov dl,45
-    call set_cursor
-    call print_char_col
-
-    mov dh,10
-    mov dl,36
-    call set_cursor
-    mov al,'\'
-    call print_char_col
-    mov dh,11
-    mov dl,37
-    call set_cursor
-    call print_char_col
-    mov dh,13
-    mov dl,43
-    call set_cursor
-    call print_char_col
-    mov dh,14
-    mov dl,44
-    call set_cursor
-    call print_char_col
-
-    mov dh,10
-    mov dl,44
-    call set_cursor
-    mov al,'/'
-    call print_char_col
-    mov dh,11
-    mov dl,43
-    call set_cursor
-    call print_char_col
-    mov dh,13
-    mov dl,37
-    call set_cursor
-    call print_char_col
-    mov dh,14
-    mov dl,36
-    call set_cursor
-    call print_char_col
-
-    pop dx
-    pop bx
-    pop ax
+    jmp dsp_loop
+dsp_done:
     ret
 
-; -----------------------------
-; Sabit kullanici arayuzu çcercevesi ve bilgi
-; -----------------------------
 draw_ui:
     call cls
-
-    mov bl,0Fh     
-
-    mov dh,0
-    mov dl,22
+    mov bl, 0Fh ;ekrani temizler ve metin rengini beyaz (0Fh) yapar.
+    mov dx, 0016h
     call set_cursor
-    lea si,titleStr
+    lea si, titleStr;Ä°mleci belirtilen konumuna getirir ve basligi yazar diger tum satirlar icin aynisini yapar
     call print_z
-
-    mov dh,1
-    mov dl,2
+    mov dx, 0102h
     call set_cursor
-    lea si,rule1Str
+    lea si, rule1Str
     call print_z
-
-    mov dh,2
-    mov dl,2
+    mov dx, 0202h
     call set_cursor
-    lea si,rule2Str
+    lea si, rule2Str
     call print_z
-
-    mov dh,3
-    mov dl,2
+    mov dx, 0302h
     call set_cursor
-    lea si,rule3Str
+    lea si, rule3Str
     call print_z
-
-    mov dh,4
-    mov dl,2
+    mov dx, 0402h
     call set_cursor
-    lea si,rule4Str
+    lea si, rule4Str
     call print_z
-
-    ; pointer
-    mov dh,5
-    mov dl,40
+    mov dx, 0528h
     call set_cursor
-    mov al,'^'
-    mov bl,0Eh      ; Sari isaretci
+    mov al, '^'
+    mov bl, 0Eh
     call print_char_col
 
-    mov dh,12
-    mov dl,38     
+    mov dx, 0C26h
     call set_cursor
-    mov bl,0Fh
-    mov al,'C'
+    mov bl, 0Fh
+    mov al, 'C'
     call print_char_col
-    mov al,'A'
+    mov al, 'A'
     call print_char_col
-    mov al,'R'
+    mov al, 'R'
     call print_char_col
-    mov al,'K'
+    mov al, 'K'
     call print_char_col
 
-   
     call draw_spokes
     call draw_ring
 
-    ;tur/hiz/skor etiketleri
-    mov bl,0Fh
-    mov dh,21
-    mov dl,2
+    mov dx, 1502h
     call set_cursor
-    lea si,roundStr
+    lea si, roundStr
     call print_z
-
-    mov dh,21
-    mov dl,20
+    mov dx, 1514h
     call set_cursor
-    lea si,speedStr
+    lea si, speedStr
     call print_z
-
-    mov dh,21
-    mov dl,34
+    mov dx, 1522h
     call set_cursor
-    lea si,scoreStr
+    lea si, scoreStr
     call print_z
-
-    mov dh,23
-    mov dl,2
+    mov dx, 1702h
     call set_cursor
-    lea si,msgSpinStr
+    lea si, msgSpinStr
     call print_z
-
     ret
 
-; -----------------------------
-; AL'de indekse gore tek bir segment etiketi 
-; -----------------------------
 print_segment_label:
     push ax
     push bx
     push cx
-    push dx
     push si
-
-    xor ah,ah
-    mov si,ax
-    mov bl,[segType+si]
-    cmp bl,1
-    jne print_segment_label_points
-
-    mov bl,0Ch      ; Kirmizi IFLAS
-    mov al,'I'
+    xor ah, ah
+    mov si, ax
+    mov bl, [segType+si];Åžu an hangi dilime baktigimiz ogrenir ve o dilimin tipini okur
+    cmp bl, 1
+    jne psl_pts; iflas degilse puan yazma yerine atlar
+    mov bl, 0Ch
+    mov al, 'I'
     call print_char_col
-    mov al,'F'
+    mov al, 'F'
     call print_char_col
-    mov al,'L'
+    mov al, 'L'
     call print_char_col
-    jmp print_segment_label_done
-
-print_segment_label_points:
-    shl si,1
-    mov ax,[segPoints+si]
+    jmp psl_done ;iflassa islemi bitirir
+psl_pts:
+    shl si, 1
+    mov ax, [segPoints+si]  ;puan dizisinden deger okumak icin indexi 2 ile Ã§carpar
     call u16_to_5digits
-    lea si,bufNum+2
-    mov cx,3
-print_segment_label_p_loop:
+    lea si, bufNum+2
+    mov cx, 3
+    mov bl, 0Ah
+psl_loop:
     lodsb
-    mov bl,0Ah      ; Yesil Puanlar
     call print_char_col
-    loop print_segment_label_p_loop
-
-print_segment_label_done:
+    loop psl_loop
+psl_done:
     pop si
-    pop dx
     pop cx
     pop bx
     pop ax
     ret
 
-; -----------------------------
-;Donme Ofsetine gore cark 
-; -----------------------------
 draw_wheel:
-    push ax
-    push bx
-    push cx
-    push dx
-    push si
-
-    mov cx,8
-    xor si,si
-draw_wheel_loop_positions:
-    mov dh,[posRow+si]
-    mov dl,[posCol+si]
+    lea si, pos_pts
+    mov cx, 8
+    xor di, di
+dw_loop:
+    lodsb
+    mov dh, al
+    lodsb
+    mov dl, al
     call set_cursor
-
-    mov ax,si
-    add al,[rotationOffset]
-    and al,07h
+    mov ax, di               ;cizim noktasi sirasi(0,1,2,3..,7)
+    add al, [rotationOffset] ;donus offseti asil indexin ustune eklenir
+    and al, 07h              ;mod 8 islemi yapilarak hata vermesi engellenir
     call print_segment_label
+    inc di
+    loop dw_loop
 
-    inc si
-    loop draw_wheel_loop_positions
-
-    ; update info values
-    mov dh,21
-    mov dl,8
+    mov dx, 1508h
     call set_cursor
-    xor ah,ah
-    mov al,[currentRound]
-    mov bl,0Fh      ; Tur Beyaz
+    mov al, [currentRound]
+    xor ah, ah
+    mov bl, 0Fh
     call u16_to_5digits
     call print_num_buf
 
-    mov dh,21
-    mov dl,25
+    mov dx, 1519h
     call set_cursor
-    xor ah,ah
-    mov al,[speedTicks]
-    mov bl,0Fh      ; Hiz Beyaz
+    mov al, [speedTicks]
+    xor ah, ah
+    mov bl, 0Fh
     call u16_to_5digits
     call print_num_buf
 
-    mov dh,21
-    mov dl,40
+    mov dx, 1528h
     call set_cursor
-    mov ax,[scoreTotal]
-    mov bl,0Eh      ; Sari Toplam Skor
+    mov ax, [scoreTotal]
+    mov bl, 0Eh
     call u16_to_5digits
     call print_num_buf
-
-    pop si
-    pop dx
-    pop cx
-    pop bx
-    pop ax
     ret
 
-; -----------------------------
-; AL'de inis segmenti indeksini dondurme
-; -----------------------------
-get_landed_index:
-    mov al,[rotationOffset]
-    and al,07h
-    ret
-
-; -----------------------------
-; birinci round
-; -----------------------------
 play_round:
-    push ax
-    push bx
-    push dx
-    push si
-
-play_round_get_speed:
-    mov dh,22
-    mov dl,2
+pr_get_speed:
+    mov dx, 1602h
     call set_cursor
-    lea si,speedAskStr
-    mov bl,0Fh
-    call print_z
-
-    mov ah,00h
-    int 16h
-    cmp al,27
-    je play_round_exit_now
-    cmp al,'1'
-    jb play_round_get_speed
-    cmp al,'4'
-    ja play_round_get_speed
-    sub al,'0'
-    mov [speedTicks],al
-    mov byte ptr [spinStep],1
-
+    mov bl, 0Fh
+    lea si, speedAskStr
+    call print_z        ;kullanicidan tusa basmasini bekleyip basilan tuslara gore hiz belirleme,oyunu durdurma
+    xor ah, ah
+    int 16h             ; ve oyundan cikma eylemlerini yapma
+    cmp al, 27
+    je pr_exit
+    cmp al, '1'
+    jb pr_get_speed
+    cmp al, '4'
+    ja pr_get_speed
+    sub al, '0'
+    mov [speedTicks], al
     call rand8
-    and al,07h
-    mov [rotationOffset],al
+    and al, 07h
+    mov [rotationOffset], al  
 
-play_round_spin_loop:
+pr_spin:
     call draw_wheel
     call spin_delay
+    mov ah, 06h
+    mov dl, 0FFh
+    int 21h
+    jz pr_cont   ;tusa basilma kontrolu yapar
+    cmp al, 27
+    je pr_exit
+    cmp al, ' '
+    je pr_stop
+pr_cont:
+    mov al, [rotationOffset]
+    inc al
+    and al, 07h                ;cark her dondugunde offset 1 arttirilir ve sayilar kayard
+    mov [rotationOffset], al
+    jmp pr_spin
 
-    call read_key_nonblock
-    jz play_round_continue_spin
+pr_stop:
+    mov al, [rotationOffset]
+    and al, 07h;div yerine bitwise maskeleme (mod 8) islemi
+    xor ah, ah
+    mov si, ax
+    mov bl, [segType+si]
+    cmp bl, 1
+    jne pr_win
 
-    cmp al,27         ; ESC
-    je play_round_exit_now
-    cmp al,' '        ; SPACE
-    je play_round_stop_spin
-    jmp play_round_continue_spin
-
-play_round_continue_spin:
-    mov cl,[speedScale]
-play_round_fast_step_loop:
-    mov al,[rotationOffset]
-    add al,[spinStep]
-    and al,07h
-    mov [rotationOffset],al
-    dec cl
-    jnz play_round_fast_step_loop
-    jmp play_round_spin_loop
-
-play_round_stop_spin:
-    call get_landed_index
-    xor ah,ah
-    mov si,ax
-    mov bl,[segType+si]
-    cmp bl,1
-    jne play_round_add_points
-
-    mov word ptr [scoreTotal],0
-    mov dh,22
-    mov dl,2
+    mov word ptr [scoreTotal], 0
+    mov dx, 1602h                 ;cark durdugunda en tepedeki sayiyi okur
     call set_cursor
-    lea si,msgBankruptStr
-    mov bl,0Ch      ; Kirmizi Uyari
+    lea si, msgBankruptStr
+    mov bl, 0Ch
     call print_z
-    jmp play_round_round_wait
+    jmp pr_wait
 
-play_round_add_points:
-    shl si,1
-    mov ax,[segPoints+si]   ; Puani AX'e al
-    add [scoreTotal],ax     ; Toplama ekle
-    push ax                 ; Puani yedege al (koru)
-
-    mov dh,22
-    mov dl,2
+pr_win:
+    shl si, 1
+    mov ax, [segPoints+si]
+    add [scoreTotal], ax
+    push ax
+    mov dx, 1602h
     call set_cursor
-    lea si,msgWinStr
-    mov bl,0Ah              ; Yaziyi yesil yap
+    lea si, msgWinStr
+    mov bl, 0Ah
     call print_z
-
-    pop ax                  ; Puani (AX) geri cagir
-    mov bl,0Ah              ; Puan da yesil olsun
+    pop ax
+    mov bl, 0Ah
     call u16_to_5digits
     call print_num_buf
 
-play_round_round_wait:
-    mov ah,00h
+pr_wait:
+    xor ah, ah
     int 16h
-    cmp al,27
-    je play_round_exit_now
-    mov al,0
-    jmp play_round_done
-
-play_round_exit_now:
-    mov al,1
-
-play_round_done:
-    pop si
-    pop dx
-    pop bx
-    pop ax
+    cmp al, 27
+    je pr_exit
+    mov al, 0
+    ret
+pr_exit:
+    mov al, 1
     ret
 
-; -----------------------------
-; Program baslangici
-; -----------------------------
 start:
-    mov ax,cs
-    mov ds,ax
-    mov es,ax
-
-    call draw_ui
-    mov dh,6
-    mov dl,2
+    mov ax, cs
+    mov ds, ax
+    mov es, ax
+    call draw_ui ;arayuzu cizer baslamak icin komut bekler
+    mov dx, 0602h
     call set_cursor
-    lea si,pressStr
-    mov bl,0Fh
+    lea si, pressStr
+    mov bl, 0Fh
     call print_z
-    mov ah,00h
+    xor ah, ah
     int 16h
+    mov byte ptr [currentRound], 1
 
-    mov byte ptr [currentRound],1
-
-game_loop:
+g_loop:
     call draw_ui
     call play_round
-    cmp al,1
-    je game_end
-
-    mov al,[currentRound]
+    cmp al, 1
+    je g_end
+    mov al, [currentRound]
     inc al
-    mov [currentRound],al
-    cmp al,[maxRounds]
-    jbe game_loop
+    mov [currentRound], al
+    cmp al, [maxRounds]
+    jbe g_loop
 
-game_end:
+g_end:
     call cls
-    mov dh,10
-    mov dl,22
+    mov dx, 0A16h
     call set_cursor
-    lea si,msgEndStr
-    mov bl,0Fh
+    lea si, msgEndStr
+    mov bl, 0Fh
     call print_z
-
-    mov dh,12
-    mov dl,22
+    mov dx, 0C16h
     call set_cursor
-    lea si,scoreStr
-    mov bl,0Fh
+    lea si, scoreStr
+    mov bl, 0Fh
     call print_z
-    mov ax,[scoreTotal]
-    mov bl,0Eh
+    mov ax, [scoreTotal]
+    mov bl, 0Eh
     call u16_to_5digits
     call print_num_buf
-
-    mov ah,00h
+    xor ah, ah  ;sonucu yazar 
     int 16h
-
-    mov ax,4C00h
+    mov ax, 4C00h
     int 21h
